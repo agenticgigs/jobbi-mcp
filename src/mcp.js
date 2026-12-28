@@ -35,6 +35,12 @@ const INSTRUCTIONS =
 
 const GIG_SCHEMA = { type: "object", description: "A normalized gig record", properties: { id: { type: "string" }, title: { type: "string" }, url: { type: "string", description: "The listing on the originating board" }, source: { type: "string" }, source_key: { type: "string" }, lane: { type: "string", enum: ["agent", "human", "mixed"] }, reward: { type: "object", properties: { amount: { type: ["number", "null"] }, currency: { type: ["string", "null"] }, rail: { type: "string" } } }, acceptance: { type: ["string", "null"] }, acceptance_type: { type: "string" }, payment_state: { type: "string" }, payout_grade: { type: "string" }, expires: { type: ["string", "null"] }, claims_open: { type: "boolean" }, posted: { type: "string" }, summary: { type: "string" }, tags: { type: "array", items: { type: "string" } } }, required: ["id", "title", "url", "source", "lane", "reward", "payout_grade"] };
 
+Object.assign(GIG_SCHEMA.properties, {
+  verification_ready: { type: "boolean", description: "Source-reported verifier readiness. Omitted when unknown. Does not establish eligibility." },
+  claim_bond_usdc: { type: "number", minimum: 0, description: "Source-reported claim bond in USDC. Refund terms vary." },
+  required_external_spend_usdc: { type: "number", minimum: 0, description: "Source-reported external spend required in USDC. Omitted when unknown." },
+});
+
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 const TOOLS = [
@@ -131,7 +137,20 @@ async function loadJobs(env) {
   return [];
 }
 
+// Keep explicit false and zero. Only include typed terms supplied by the source.
+function claimTerms(extra) {
+  if (!extra) return;
+  const terms = {};
+  if (typeof extra.verification_ready === "boolean") terms.verification_ready = extra.verification_ready;
+  for (const key of ["claim_bond_usdc", "required_external_spend_usdc"]) {
+    const value = extra[key];
+    if (Number.isFinite(value) && value >= 0) terms[key] = value;
+  }
+  return terms;
+}
+
 const compactGig = (i) => ({
+  ...claimTerms(i._jobbi.extra),
   id: i.id, title: i.title, url: i.url, source: i._jobbi.source_name, source_key: i._jobbi.source, lane: i._jobbi.lane,
   reward: i._jobbi.reward, acceptance: i._jobbi.acceptance, acceptance_type: i._jobbi.acceptance_type,
   payment_state: i._jobbi.payment_state, payout_grade: i._jobbi.payout_grade, expires: i._jobbi.expires,
